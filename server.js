@@ -7,6 +7,8 @@ const path = require("path");
 const cors = require("cors");
 const mqtt = require("mqtt");
 const { Server } = require("socket.io");
+const db = require("./db");
+const axios = require("axios");
 
 // ===============================
 // CONFIG
@@ -159,10 +161,49 @@ function isDangerStatus(status) {
   return clean === "BAHAYA" || clean === "BOCOR" || clean === "DANGER";
 }
 
+async function saveSensorLog(data){
+
+  try{
+
+    await db.execute(
+      `
+      INSERT INTO sensor_logs
+      (
+        device_id,
+        gas,
+        temperature,
+        humidity,
+        status,
+        fan,
+        lamp,
+        mode
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+      [
+        data.device_id,
+        data.gas,
+        data.temperature,
+        data.humidity,
+        data.status,
+        data.fan,
+        data.lamp,
+        data.mode
+      ]
+    );
+
+  }catch(err){
+
+    console.error(err);
+
+  }
+
+}
+
 // ===============================
 // HANDLE DATA SENSOR DARI ESP32
 // ===============================
-function handleSensorData(topic, payload) {
+async function handleSensorData(topic, payload) {
   const { deviceId } = parseTopic(topic);
 
   const now = new Date();
@@ -189,6 +230,7 @@ function handleSensorData(topic, payload) {
   };
 
   devices[data.device_id] = data;
+  await saveSensorLog(data);
 
   // Kirim realtime ke aplikasi
   io.emit("gas:update", data);
@@ -223,6 +265,11 @@ function handleSensorData(topic, payload) {
 
     saveHistory(leakHistory);
 
+    await saveLeakHistory(log);
+    sendWhatsappAlert(log).catch(err=>{
+      console.error("WA Error:", err.message);
+    });
+
     io.emit("gas:leak", log);
     io.emit(`gas:leak:${data.device_id}`, log);
 
@@ -251,6 +298,81 @@ function handleDeviceStatus(topic, payload) {
   io.emit(`device:status:${status.device_id}`, status);
 
   console.log("Status device:", status);
+}
+
+async function saveLeakHistory(log){
+
+  await db.execute(
+    `
+    INSERT INTO leak_history
+    (
+      device_id,
+      gas,
+      temperature,
+      humidity,
+      status,
+      fan,
+      lamp,
+      mode
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+    [
+      log.device_id,
+      log.gas,
+      log.temperature,
+      log.humidity,
+      log.status,
+      log.fan,
+      log.lamp,
+      log.mode
+    ]
+  );
+
+}
+
+async function sendWhatsappAlert(log) {
+
+  try {
+
+    const message = `
+🚨 PERINGATAN KEBOCORAN GAS
+
+Device : ${log.device_id}
+Status : ${log.status}
+Gas : ${log.gas}
+Suhu : ${log.temperature}°C
+Kelembapan : ${log.humidity}%
+
+Waktu :
+${log.time_local}
+`;
+
+    await axios.post(
+      "https://api.fonnte.com/send",
+      {
+        target: process.env.WHATSAPP_TARGET,
+        message
+      },
+      {
+        headers:{
+          Authorization: process.env.FONNTE_TOKEN
+        },
+        timeout: 5000
+      }
+    );
+
+    console.log("WhatsApp berhasil dikirim");
+
+  } catch (err) {
+
+    console.error(
+      "Gagal kirim WhatsApp:",
+      err.response?.data || err.message
+    );
+
+  }
+
 }
 
 // ===============================
@@ -429,6 +551,26 @@ app.post("/api/control", (req, res) => {
       data: command,
     });
   });
+});
+
+app.get("/api/chart", async (req,res)=>{
+
+  const [rows] = await db.execute(`
+    SELECT
+      gas,
+      temperature,
+      humidity,
+      created_at
+    FROM sensor_logs
+    ORDER BY id DESC
+    LIMIT 100
+  `);
+
+  res.json({
+    success:true,
+    data: rows.reverse()
+  });
+
 });
 
 // ===============================
