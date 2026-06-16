@@ -1,0 +1,1319 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gas Monitoring Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --bg: #07111f;
+      --bg-soft: #0d1b2e;
+      --card: rgba(15, 29, 50, 0.88);
+      --card-2: rgba(20, 38, 64, 0.9);
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --muted-2: #64748b;
+      --primary: #22d3ee;
+      --primary-2: #38bdf8;
+      --green: #22c55e;
+      --yellow: #facc15;
+      --red: #ef4444;
+      --orange: #fb923c;
+      --shadow: 0 24px 70px rgba(0, 0, 0, 0.32);
+      --radius: 24px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(34, 211, 238, 0.2), transparent 30%),
+        radial-gradient(circle at 80% 20%, rgba(59, 130, 246, 0.18), transparent 30%),
+        radial-gradient(circle at 50% 100%, rgba(34, 197, 94, 0.1), transparent 30%),
+        var(--bg);
+      color: var(--text);
+    }
+
+    .app {
+      width: min(1440px, 100%);
+      margin: 0 auto;
+      padding: 22px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .logo {
+      width: 48px;
+      height: 48px;
+      border-radius: 18px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.25), rgba(34, 197, 94, 0.22));
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 18px 35px rgba(34, 211, 238, 0.12);
+      font-size: 24px;
+    }
+
+    .brand h1 {
+      font-size: clamp(20px, 3vw, 32px);
+      line-height: 1.1;
+      letter-spacing: -0.04em;
+    }
+
+    .brand p {
+      color: var(--muted);
+      margin-top: 5px;
+      font-size: 13px;
+    }
+
+    .connection-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 14px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--red);
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.8);
+    }
+
+    .dot.online {
+      background: var(--green);
+      box-shadow: 0 0 18px rgba(34, 197, 94, 0.8);
+    }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      border-radius: 32px;
+      padding: 24px;
+      margin-bottom: 18px;
+      background:
+        linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(14, 32, 58, 0.92)),
+        radial-gradient(circle at 85% 25%, rgba(34, 211, 238, 0.2), transparent 30%);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+
+    .hero::before {
+      content: "";
+      position: absolute;
+      width: 360px;
+      height: 360px;
+      right: -130px;
+      top: -170px;
+      background: radial-gradient(circle, rgba(34, 211, 238, 0.2), transparent 65%);
+      pointer-events: none;
+    }
+
+    .hero-grid {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 18px;
+      align-items: stretch;
+      z-index: 1;
+    }
+
+    .status-panel {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .gauge {
+      width: 178px;
+      height: 178px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background:
+        conic-gradient(var(--green) var(--gauge-deg, 0deg), rgba(148, 163, 184, 0.16) 0deg),
+        rgba(2, 6, 23, 0.4);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 28px 60px rgba(0, 0, 0, 0.25);
+      transition: 0.35s ease;
+    }
+
+    .gauge-inner {
+      width: 132px;
+      height: 132px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      background: rgba(7, 17, 31, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .gauge-value {
+      font-size: 38px;
+      font-weight: 900;
+      letter-spacing: -0.07em;
+    }
+
+    .gauge-label {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 3px;
+    }
+
+    .status-info .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      margin-bottom: 12px;
+    }
+
+    .status-title {
+      font-size: clamp(36px, 6vw, 76px);
+      line-height: 0.95;
+      font-weight: 950;
+      letter-spacing: -0.08em;
+    }
+
+    .status-desc {
+      color: var(--muted);
+      margin-top: 12px;
+      max-width: 620px;
+      font-size: 15px;
+      line-height: 1.6;
+    }
+
+    .status-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .badge {
+      padding: 9px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.56);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .badge strong {
+      color: var(--text);
+    }
+
+    .control-panel {
+      background: rgba(15, 23, 42, 0.48);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 18px;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .section-title h2 {
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .section-title span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 6px;
+      border-radius: 18px;
+      background: rgba(2, 6, 23, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      margin-bottom: 14px;
+    }
+
+    .mode-btn {
+      border: 0;
+      border-radius: 14px;
+      padding: 12px;
+      color: var(--muted);
+      background: transparent;
+      cursor: pointer;
+      font-weight: 800;
+      transition: 0.2s ease;
+    }
+
+    .mode-btn.active {
+      color: #04111f;
+      background: linear-gradient(135deg, var(--primary), var(--green));
+      box-shadow: 0 12px 24px rgba(34, 211, 238, 0.16);
+    }
+
+    .switch-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    .switch-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px;
+      border-radius: 18px;
+      background: rgba(2, 6, 23, 0.36);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .switch-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .icon-box {
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      border-radius: 15px;
+      background: rgba(34, 211, 238, 0.12);
+      border: 1px solid rgba(34, 211, 238, 0.12);
+      font-size: 20px;
+    }
+
+    .switch-meta h3 {
+      font-size: 14px;
+      margin-bottom: 4px;
+    }
+
+    .switch-meta p {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .toggle {
+      position: relative;
+      width: 62px;
+      height: 34px;
+      flex: 0 0 auto;
+    }
+
+    .toggle input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: 999px;
+      transition: 0.25s ease;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 26px;
+      height: 26px;
+      left: 3px;
+      top: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: 0.25s ease;
+      box-shadow: 0 10px 20px rgba(0, 0, 0, 0.24);
+    }
+
+    .toggle input:checked + .slider {
+      background: linear-gradient(135deg, var(--primary), var(--green));
+    }
+
+    .toggle input:checked + .slider::before {
+      transform: translateX(28px);
+    }
+
+    .toggle input:disabled + .slider {
+      cursor: not-allowed;
+      opacity: 0.52;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 18px;
+    }
+
+    .card {
+      border-radius: var(--radius);
+      background: var(--card);
+      border: 1px solid var(--border);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
+      backdrop-filter: blur(18px);
+    }
+
+    .metric {
+      grid-column: span 3;
+      padding: 18px;
+    }
+
+    .metric-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .metric-icon {
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      border-radius: 16px;
+      background: rgba(34, 211, 238, 0.1);
+      font-size: 21px;
+    }
+
+    .metric-state {
+      color: var(--muted);
+      font-size: 12px;
+      padding: 6px 9px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.1);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    .metric-value {
+      font-size: 32px;
+      font-weight: 900;
+      letter-spacing: -0.06em;
+    }
+
+    .metric-label {
+      color: var(--muted);
+      margin-top: 6px;
+      font-size: 13px;
+    }
+
+    .metric-foot {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      color: var(--muted-2);
+      font-size: 12px;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    .history {
+      grid-column: span 8;
+      overflow: hidden;
+    }
+
+    .history-header,
+    .info-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 18px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    .history-header h2,
+    .info-header h2 {
+      font-size: 16px;
+    }
+
+    .history-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      border: 0;
+      border-radius: 14px;
+      padding: 10px 12px;
+      color: var(--text);
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      cursor: pointer;
+      font-weight: 800;
+      transition: 0.2s ease;
+      font-size: 12px;
+    }
+
+    .btn:hover {
+      transform: translateY(-1px);
+      background: rgba(34, 211, 238, 0.14);
+      border-color: rgba(34, 211, 238, 0.22);
+    }
+
+    .btn.danger {
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(239, 68, 68, 0.22);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 760px;
+    }
+
+    th, td {
+      padding: 14px 18px;
+      text-align: left;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+      font-size: 13px;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 800;
+      background: rgba(2, 6, 23, 0.18);
+    }
+
+    td {
+      color: #dbeafe;
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 900;
+      border: 1px solid transparent;
+    }
+
+    .status-chip::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .chip-aman {
+      color: var(--green);
+      background: rgba(34, 197, 94, 0.1);
+      border-color: rgba(34, 197, 94, 0.18);
+    }
+
+    .chip-waspada {
+      color: var(--yellow);
+      background: rgba(250, 204, 21, 0.1);
+      border-color: rgba(250, 204, 21, 0.18);
+    }
+
+    .chip-bahaya {
+      color: var(--red);
+      background: rgba(239, 68, 68, 0.1);
+      border-color: rgba(239, 68, 68, 0.18);
+    }
+
+    .info-panel {
+      grid-column: span 4;
+      overflow: hidden;
+    }
+
+    .info-body {
+      padding: 18px;
+      display: grid;
+      gap: 14px;
+    }
+
+    .progress-block {
+      padding: 14px;
+      border-radius: 18px;
+      background: rgba(2, 6, 23, 0.32);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .progress-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .progress {
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.18);
+      overflow: hidden;
+    }
+
+    .progress span {
+      display: block;
+      height: 100%;
+      width: var(--width, 0%);
+      background: linear-gradient(90deg, var(--primary), var(--yellow), var(--red));
+      border-radius: inherit;
+      transition: 0.25s ease;
+    }
+
+    .kv {
+      display: grid;
+      gap: 10px;
+    }
+
+    .kv-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+    }
+
+    .kv-row:last-child {
+      border-bottom: 0;
+    }
+
+    .kv-row span:first-child {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .kv-row span:last-child {
+      font-weight: 900;
+      text-align: right;
+      font-size: 13px;
+    }
+
+    .toast-wrap {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      display: grid;
+      gap: 10px;
+      z-index: 999;
+      width: min(360px, calc(100vw - 32px));
+    }
+
+    .toast {
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid var(--border);
+      color: var(--text);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.25);
+      animation: slideIn 0.25s ease;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .toast.success {
+      border-color: rgba(34, 197, 94, 0.28);
+    }
+
+    .toast.error {
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+
+    .toast.warning {
+      border-color: rgba(250, 204, 21, 0.3);
+    }
+
+    @keyframes slideIn {
+      from {
+        opacity: 0;
+        transform: translateY(-8px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .empty {
+      padding: 38px 18px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .pulse-danger {
+      animation: pulseDanger 1.1s ease-in-out infinite;
+    }
+
+    @keyframes pulseDanger {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.32), var(--shadow); }
+      50% { box-shadow: 0 0 0 14px rgba(239, 68, 68, 0), var(--shadow); }
+    }
+
+    @media (max-width: 1050px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .metric {
+        grid-column: span 6;
+      }
+
+      .history,
+      .info-panel {
+        grid-column: span 12;
+      }
+    }
+
+    @media (max-width: 680px) {
+      .app {
+        padding: 14px;
+      }
+
+      .topbar {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .connection-pill {
+        width: 100%;
+        justify-content: center;
+      }
+
+      .hero {
+        padding: 18px;
+        border-radius: 26px;
+      }
+
+      .status-panel {
+        grid-template-columns: 1fr;
+      }
+
+      .gauge {
+        width: 154px;
+        height: 154px;
+      }
+
+      .gauge-inner {
+        width: 116px;
+        height: 116px;
+      }
+
+      .gauge-value {
+        font-size: 32px;
+      }
+
+      .metric {
+        grid-column: span 12;
+      }
+
+      .history-header,
+      .info-header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .history-actions {
+        width: 100%;
+      }
+
+      .history-actions .btn {
+        flex: 1;
+      }
+
+      th, td {
+        padding: 13px 14px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toast-wrap" id="toastWrap"></div>
+
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">🛡️</div>
+        <div>
+          <h1>Gas Monitoring</h1>
+          <p>Realtime dashboard untuk deteksi gas, kipas, lampu, dan riwayat kebocoran.</p>
+        </div>
+      </div>
+
+      <div class="connection-pill">
+        <span class="dot" id="socketDot"></span>
+        <span id="socketText">Menghubungkan dashboard...</span>
+      </div>
+    </header>
+
+    <section class="hero" id="heroCard">
+      <div class="hero-grid">
+        <div class="status-panel">
+          <div class="gauge" id="gauge">
+            <div class="gauge-inner">
+              <div>
+                <div class="gauge-value" id="gasValue">0</div>
+                <div class="gauge-label">Gas MQ2</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="status-info">
+            <div class="eyebrow">● Status Lingkungan</div>
+            <div class="status-title" id="statusTitle">MENUNGGU</div>
+            <p class="status-desc" id="statusDesc">
+              Dashboard menunggu data pertama dari ESP32. Pastikan ESP32, broker MQTT, dan backend Node.js sedang berjalan.
+            </p>
+            <div class="status-badges">
+              <div class="badge">Device: <strong id="deviceId">device001</strong></div>
+              <div class="badge">Mode: <strong id="modeBadge">AUTO</strong></div>
+              <div class="badge">Update: <strong id="updatedAt">-</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="control-panel">
+          <div class="section-title">
+            <h2>Kontrol Perangkat</h2>
+            <span id="controlHint">Auto mengikuti sensor</span>
+          </div>
+
+          <div class="mode-switch">
+            <button class="mode-btn active" id="autoBtn" onclick="setMode('auto')">AUTO</button>
+            <button class="mode-btn" id="manualBtn" onclick="setMode('manual')">MANUAL</button>
+          </div>
+
+          <div class="switch-list">
+            <div class="switch-card">
+              <div class="switch-meta">
+                <div class="icon-box">🌀</div>
+                <div>
+                  <h3>Kipas</h3>
+                  <p id="fanText">Mati</p>
+                </div>
+              </div>
+              <label class="toggle">
+                <input type="checkbox" id="fanToggle" onchange="toggleDevice('fan', this.checked)" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="switch-card">
+              <div class="switch-meta">
+                <div class="icon-box">💡</div>
+                <div>
+                  <h3>Lampu</h3>
+                  <p id="lampText">Mati</p>
+                </div>
+              </div>
+              <label class="toggle">
+                <input type="checkbox" id="lampToggle" onchange="toggleDevice('lamp', this.checked)" />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="grid">
+      <article class="card metric">
+        <div class="metric-top">
+          <div class="metric-icon">🌫️</div>
+          <div class="metric-state" id="gasState">Normal</div>
+        </div>
+        <div class="metric-value"><span id="gasMetric">0</span></div>
+        <div class="metric-label">Nilai gas mentah dari sensor MQ2</div>
+        <div class="metric-foot">
+          <span>Warning</span>
+          <strong id="warningThreshold">-</strong>
+        </div>
+      </article>
+
+      <article class="card metric">
+        <div class="metric-top">
+          <div class="metric-icon">🌡️</div>
+          <div class="metric-state">DHT11</div>
+        </div>
+        <div class="metric-value"><span id="tempMetric">0</span>°C</div>
+        <div class="metric-label">Suhu sekitar perangkat</div>
+        <div class="metric-foot">
+          <span>Koreksi threshold</span>
+          <strong>Aktif</strong>
+        </div>
+      </article>
+
+      <article class="card metric">
+        <div class="metric-top">
+          <div class="metric-icon">💧</div>
+          <div class="metric-state">DHT11</div>
+        </div>
+        <div class="metric-value"><span id="humMetric">0</span>%</div>
+        <div class="metric-label">Kelembapan ruangan</div>
+        <div class="metric-foot">
+          <span>Danger</span>
+          <strong id="dangerThreshold">-</strong>
+        </div>
+      </article>
+
+      <article class="card metric">
+        <div class="metric-top">
+          <div class="metric-icon">⏱️</div>
+          <div class="metric-state">Delay Alarm</div>
+        </div>
+        <div class="metric-value"><span id="warningDuration">0</span>s</div>
+        <div class="metric-label">Durasi gas melewati warning</div>
+        <div class="metric-foot">
+          <span>Alarm aktif</span>
+          <strong>10s</strong>
+        </div>
+      </article>
+
+      <article class="card history">
+        <div class="history-header">
+          <div>
+            <h2>Riwayat Kebocoran</h2>
+            <p style="color: var(--muted); font-size: 13px; margin-top: 5px;">Data otomatis masuk saat status berubah menjadi BAHAYA.</p>
+          </div>
+          <div class="history-actions">
+            <button class="btn" onclick="loadHistory()">Refresh</button>
+            <button class="btn danger" onclick="clearHistory()">Hapus</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Waktu</th>
+                <th>Status</th>
+                <th>Gas</th>
+                <th>Suhu</th>
+                <th>Kelembapan</th>
+                <th>Mode</th>
+                <th>Kipas</th>
+                <th>Lampu</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody">
+              <tr>
+                <td colspan="8" class="empty">Belum ada riwayat kebocoran.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <aside class="card info-panel">
+        <div class="info-header">
+          <div>
+            <h2>Detail Sistem</h2>
+            <p style="color: var(--muted); font-size: 13px; margin-top: 5px;">Ringkasan kondisi ESP32 dan threshold.</p>
+          </div>
+        </div>
+        <div class="info-body">
+          <div class="progress-block">
+            <div class="progress-top">
+              <span>Level gas terhadap batas bahaya</span>
+              <strong id="gasPercent">0%</strong>
+            </div>
+            <div class="progress"><span id="gasProgress"></span></div>
+          </div>
+
+          
+
+          <div class="progress-block">
+            <div class="progress-top">
+              <span>Countdown warning 10 detik</span>
+              <strong id="countdownText">0 / 10s</strong>
+            </div>
+            <div class="progress"><span id="countdownProgress"></span></div>
+          </div>
+
+          <div class="kv">
+            <div class="kv-row">
+              <span>Device ID</span>
+              <span id="detailDevice">device001</span>
+            </div>
+            <div class="kv-row">
+              <span>Status terakhir</span>
+              <span id="detailStatus">-</span>
+            </div>
+            <div class="kv-row">
+              <span>Threshold warning</span>
+              <span id="detailWarning">-</span>
+            </div>
+            <div class="kv-row">
+              <span>Threshold bahaya</span>
+              <span id="detailDanger">-</span>
+            </div>
+            <div class="kv-row">
+              <span>Status kipas</span>
+              <span id="detailFan">-</span>
+            </div>
+            <div class="kv-row">
+              <span>Status lampu</span>
+              <span id="detailLamp">-</span>
+            </div>
+            <div class="kv-row">
+              <span>Update ISO</span>
+              <span id="detailIso">-</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <script>
+    const socket = io();
+
+    const state = {
+      device_id: "device001",
+      gas: 0,
+      temperature: 0,
+      humidity: 0,
+      status: "MENUNGGU",
+      threshold_warning: 500,
+      threshold_danger: 650,
+      warning_duration: 0,
+      fan: false,
+      lamp: false,
+      mode: "auto",
+      updated_at: null,
+      updated_at_local: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(message, type = "success") {
+      const wrap = $("toastWrap");
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.textContent = message;
+      wrap.appendChild(el);
+
+      setTimeout(() => {
+        el.style.opacity = "0";
+        el.style.transform = "translateY(-8px) scale(0.98)";
+        setTimeout(() => el.remove(), 220);
+      }, type === "error" ? 4200 : 2600);
+    }
+
+    function normalizeStatus(status) {
+      return String(status || "MENUNGGU").trim().replace("!", "").toUpperCase();
+    }
+
+    function statusClass(status) {
+      const clean = normalizeStatus(status);
+      if (clean === "BAHAYA" || clean === "BOCOR" || clean === "DANGER") return "chip-bahaya";
+      if (clean === "WASPADA" || clean === "WARNING") return "chip-waspada";
+      return "chip-aman";
+    }
+
+    function statusColor(status) {
+      const clean = normalizeStatus(status);
+      if (clean === "BAHAYA" || clean === "BOCOR" || clean === "DANGER") return "var(--red)";
+      if (clean === "WASPADA" || clean === "WARNING") return "var(--yellow)";
+      return "var(--green)";
+    }
+
+    function statusDescription(status) {
+      const clean = normalizeStatus(status);
+      if (clean === "BAHAYA" || clean === "BOCOR" || clean === "DANGER") {
+        return "Gas berada pada kondisi bahaya. Alarm dan kipas akan aktif pada mode auto. Segera periksa area sekitar sensor.";
+      }
+      if (clean === "WASPADA" || clean === "WARNING") {
+        return "Gas sudah melewati batas warning. Jika kondisi ini bertahan 10 detik, sistem akan menganggapnya bahaya dan alarm aktif.";
+      }
+      if (clean === "AMAN") {
+        return "Kondisi gas masih aman. Sistem tetap memantau sensor secara realtime.";
+      }
+      return "Dashboard menunggu data terbaru dari ESP32.";
+    }
+
+    function formatTime(value) {
+      if (!value) return "-";
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) return value;
+      return date.toLocaleString("id-ID", {
+        dateStyle: "short",
+        timeStyle: "medium",
+      });
+    }
+
+    function setSocketStatus(online) {
+      $("socketDot").classList.toggle("online", online);
+      $("socketText").textContent = online ? "Dashboard terhubung realtime" : "Dashboard terputus";
+    }
+
+    function updateModeUI() {
+      const isManual = state.mode === "manual";
+
+      $("autoBtn").classList.toggle("active", !isManual);
+      $("manualBtn").classList.toggle("active", isManual);
+      $("modeBadge").textContent = state.mode.toUpperCase();
+      $("controlHint").textContent = isManual ? "Manual dari dashboard" : "Auto mengikuti sensor";
+
+      $("fanToggle").disabled = !isManual;
+      $("lampToggle").disabled = !isManual;
+    }
+
+    function updateDashboard(data) {
+      Object.assign(state, data);
+
+      const status = normalizeStatus(state.status);
+      const danger = Number(state.threshold_danger || 650);
+      const warning = Number(state.threshold_warning || 500);
+      const gas = Number(state.gas || 0);
+      const warningDuration = Number(state.warning_duration || 0);
+      const gasPercent = Math.max(0, Math.min(100, Math.round((gas / Math.max(danger, 1)) * 100)));
+      const gaugeDeg = Math.max(0, Math.min(360, Math.round((gas / Math.max(danger, 1)) * 360)));
+      const countdownPercent = Math.max(0, Math.min(100, Math.round((warningDuration / 10) * 100)));
+
+      $("gasValue").textContent = gas;
+      $("gasMetric").textContent = gas;
+      $("tempMetric").textContent = Number(state.temperature || 0);
+      $("humMetric").textContent = Number(state.humidity || 0);
+      $("statusTitle").textContent = status;
+      $("statusDesc").textContent = statusDescription(status);
+
+      $("deviceId").textContent = state.device_id || "device001";
+      $("detailDevice").textContent = state.device_id || "device001";
+      $("updatedAt").textContent = state.updated_at_local || formatTime(state.updated_at);
+      $("detailIso").textContent = state.updated_at || "-";
+
+      $("warningThreshold").textContent = warning;
+      $("dangerThreshold").textContent = danger;
+      $("detailWarning").textContent = warning;
+      $("detailDanger").textContent = danger;
+      $("detailStatus").textContent = status;
+
+      $("warningDuration").textContent = warningDuration;
+      $("gasPercent").textContent = `${gasPercent}%`;
+      $("countdownText").textContent = `${Math.min(warningDuration, 10)} / 10s`;
+      $("gasProgress").style.setProperty("--width", `${gasPercent}%`);
+      $("countdownProgress").style.setProperty("--width", `${countdownPercent}%`);
+
+      $("gauge").style.setProperty("--gauge-deg", `${gaugeDeg}deg`);
+      $("gauge").style.background = `conic-gradient(${statusColor(status)} ${gaugeDeg}deg, rgba(148, 163, 184, 0.16) 0deg), rgba(2, 6, 23, 0.4)`;
+
+      $("gasState").textContent = status === "AMAN" ? "Normal" : status;
+      $("heroCard").classList.toggle("pulse-danger", status === "BAHAYA" || status === "BOCOR" || status === "DANGER");
+
+      $("fanToggle").checked = Boolean(state.fan);
+      $("lampToggle").checked = Boolean(state.lamp);
+      $("fanText").textContent = state.fan ? "Menyala" : "Mati";
+      $("lampText").textContent = state.lamp ? "Menyala" : "Mati";
+      $("detailFan").textContent = state.fan ? "ON" : "OFF";
+      $("detailLamp").textContent = state.lamp ? "ON" : "OFF";
+
+      updateModeUI();
+    }
+
+    function renderHistory(history = []) {
+      const body = $("historyBody");
+      body.innerHTML = "";
+
+      if (!history.length) {
+        body.innerHTML = `<tr><td colspan="8" class="empty">Belum ada riwayat kebocoran.</td></tr>`;
+        return;
+      }
+
+      history.forEach((item) => {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${item.time_local || formatTime(item.time)}</td>
+          <td><span class="status-chip ${statusClass(item.status)}">${normalizeStatus(item.status)}</span></td>
+          <td>${item.gas ?? "-"}</td>
+          <td>${item.temperature ?? "-"}°C</td>
+          <td>${item.humidity ?? "-"}%</td>
+          <td>${String(item.mode || "-").toUpperCase()}</td>
+          <td>${item.fan ? "ON" : "OFF"}</td>
+          <td>${item.lamp ? "ON" : "OFF"}</td>
+        `;
+        body.appendChild(tr);
+      });
+    }
+
+    async function loadCurrent() {
+      try {
+        const res = await fetch("/api/current");
+        const json = await res.json();
+        if (json.data) updateDashboard(json.data);
+      } catch (error) {
+        showToast("Gagal mengambil data current dari backend", "error");
+      }
+    }
+
+    async function loadHistory() {
+      try {
+        const res = await fetch("/api/history?limit=100");
+        const json = await res.json();
+        renderHistory(json.data || []);
+      } catch (error) {
+        showToast("Gagal mengambil riwayat kebocoran", "error");
+      }
+    }
+
+    async function sendControl(command) {
+      try {
+        const res = await fetch("/api/control", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            device_id: state.device_id || "device001",
+            ...command,
+          }),
+        });
+
+        const json = await res.json();
+
+        if (!res.ok || !json.success) {
+          throw new Error(json.message || "Control gagal dikirim");
+        }
+
+        showToast("Perintah berhasil dikirim ke ESP32", "success");
+      } catch (error) {
+        showToast(error.message || "Gagal mengirim perintah", "error");
+        loadCurrent();
+      }
+    }
+
+function setMode(mode) {
+  state.mode = mode;
+  updateModeUI();
+
+  sendControl({
+    mode,
+    fan: Boolean(state.fan),
+    lamp: Boolean(state.lamp),
+  });
+}
+
+function toggleDevice(key, value) {
+  if (state.mode !== "manual") {
+    showToast("Ubah ke mode MANUAL dulu untuk mengontrol kipas/lampu", "warning");
+    updateDashboard(state);
+    return;
+  }
+
+  state[key] = value;
+
+  updateDashboard(state);
+
+  // Kirim kondisi lengkap, jangan hanya key yang berubah.
+  // Ini mencegah kasus kipas ON dulu lalu lampu tidak ikut tersimpan.
+  sendControl({
+    mode: "manual",
+    fan: Boolean(state.fan),
+    lamp: Boolean(state.lamp),
+  });
+}
+    async function clearHistory() {
+      const yakin = confirm("Hapus semua riwayat kebocoran?");
+      if (!yakin) return;
+
+      try {
+        const res = await fetch("/api/history", { method: "DELETE" });
+        const json = await res.json();
+
+        if (!res.ok || !json.success) {
+          throw new Error(json.message || "Gagal menghapus history");
+        }
+
+        renderHistory([]);
+        showToast("Riwayat berhasil dihapus", "success");
+      } catch (error) {
+        showToast(error.message || "Gagal menghapus history", "error");
+      }
+    }
+
+    socket.on("connect", () => {
+      setSocketStatus(true);
+      showToast("Dashboard realtime terhubung", "success");
+    });
+
+    socket.on("disconnect", () => {
+      setSocketStatus(false);
+      showToast("Dashboard terputus dari backend", "error");
+    });
+
+    socket.on("gas:update", (data) => {
+      updateDashboard(data);
+    });
+
+    socket.on("gas:leak", (log) => {
+      showToast("Bahaya terdeteksi. Riwayat kebocoran ditambahkan.", "warning");
+      loadHistory();
+    });
+
+    socket.on("history:init", (history) => {
+      renderHistory(history || []);
+    });
+
+    socket.on("history:clear", () => {
+      renderHistory([]);
+    });
+
+    socket.on("control:update", (data) => {
+      if (data.device_id && data.device_id !== state.device_id) return;
+      Object.assign(state, data);
+      updateDashboard(state);
+    });
+
+    updateDashboard(state);
+    loadCurrent();
+    loadHistory();
+  </script>
+</body>
+</html>
